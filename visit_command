@@ -1,0 +1,77 @@
+import os
+
+datadir = "./stress_strain_results/"
+if not os.path.exists(datadir):
+    os.makedirs(datadir)
+
+DeleteAllPlots()
+
+DefineScalarExpression(
+    "von_mises",
+    "sqrt(stress_xx*stress_xx - stress_xx*stress_yy + stress_yy*stress_yy + 3*stress_xy*stress_xy)"
+)
+
+variables = ["strain_xx", "strain_yy", "stress_xx", "von_mises"]
+nStates = TimeSliderGetNStates()
+print("Number of time steps:", nStates)
+
+# Create plot ONCE for all timesteps
+AddPlot("Pseudocolor", variables[0])
+DrawPlots()
+
+for i in range(nStates):
+    SetTimeSliderState(i)
+    
+    Query("Time")
+    time = GetQueryOutputValue()
+    
+    output_file = f"{datadir}/data__time{time:.5f}.txt"
+    
+    averages = []
+    maxes = []
+    mins = []
+    
+    for var in variables:
+        # Change the variable using ChangeActivePlotsVar
+        SetActivePlots(0)
+        ChangeActivePlotsVar(var)
+        DrawPlots()
+        
+        # Get min/max values
+        Query("MinMax")
+        min_val, max_val = GetQueryOutputValue()
+        
+        # Try queries for average
+        try:
+            Query("Average Value")
+            avg_val = GetQueryOutputValue()
+        except:
+            avg_val = None
+        
+        if avg_val is None or avg_val == 0:
+            try:
+                Query("Variable Sum")
+                var_sum = GetQueryOutputValue()
+                Query("NumZones")
+                num_zones = GetQueryOutputValue()
+                avg_val = var_sum / num_zones if num_zones > 0 else 0
+            except:
+                avg_val = 0
+        
+        averages.append(avg_val)
+        maxes.append(max_val)
+        mins.append(min_val)
+    
+    # Write to file
+    with open(output_file, 'w') as f:
+        f.write(f"# Time: {time}\n")
+        f.write(f"# Timestep: {i}\n")
+        f.write("stat " + " ".join(variables) + "\n")
+        f.write("avg " + " ".join([f"{val:.6e}" for val in averages]) + "\n")
+        f.write("max " + " ".join([f"{val:.6e}" for val in maxes]) + "\n")
+        f.write("min " + " ".join([f"{val:.6e}" for val in mins]) + "\n")
+    
+    #f (i + 1) % 50 == 0 or i == 0:
+        #print(f"Processed {i+1}/{nStates} timesteps (t={time:.5f})")
+
+print("Export completed!")
